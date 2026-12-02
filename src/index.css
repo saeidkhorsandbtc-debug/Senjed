@@ -1,1 +1,18 @@
 @import "tailwindcss";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    background-color: #faf7f2;
+    color: #26201b;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

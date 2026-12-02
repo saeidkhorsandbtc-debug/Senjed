@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "عطاری حکیم | Attari Hakim",
+  "description": "فروشگاه آنلاین گیاهان دارویی، دمنوش‌های ارگانیک و عرقیات سنتی همراه با مشاور هوشمند طب سنتی",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
