@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Product, ProductUnitOption } from '../types/shop.ts';
 import {
+  addCustomBlendToCartState,
   addToCartState,
   buildCartItemKey,
   calculateCartTotals,
+  escapeCsvCell,
   formatWeight,
   syncCartWithProducts,
   updateCartQtyState,
@@ -103,3 +105,45 @@ test('formatWeight formats grams and kilograms in Persian locale', () => {
   assert.ok(formatWeight(250).includes('گرم'));
   assert.ok(formatWeight(1250).includes('کیلوگرم'));
 });
+
+test('syncCartWithProducts enforces cumulative stock across multiple unit variants of the same herb', () => {
+  let cart = addToCartState([], sampleHerb, opt50g, 2);
+  cart = addToCartState(cart, sampleHerb, opt250g, 1);
+  // مجموع اولیه ۳ عدد است؛ اگر موجودی انبار به ۲ کاهش یابد باید جمع دو ردیف به ۲ محدود شود
+  const lowStockCatalog: Product[] = [{ ...sampleHerb, stock: 2 }];
+  const synced = syncCartWithProducts(cart, lowStockCatalog);
+  const totalQty = synced.reduce((sum, item) => sum + item.quantity, 0);
+  assert.equal(totalQty, 2);
+});
+
+test('addCustomBlendToCartState creates discounted custom blend cart item and syncs with catalog', () => {
+  const herb2: Product = {
+    ...sampleHerb,
+    _id: 'herb-2',
+    name: 'گل گاوزبان کوهی',
+    price: 95000,
+    temperament: 'گرم و تر',
+    stock: 4,
+    unitOptions: [
+      { label: '۱۰۰ گرم', amount: 100, unit: 'گرم', weightGrams: 100, price: 180000 },
+    ],
+  };
+
+  const cart = addCustomBlendToCartState([], [sampleHerb, herb2], 200);
+  assert.equal(cart.length, 1);
+  assert.equal(cart[0].isCustomBlend, true);
+  assert.ok(cart[0].customBlend);
+  assert.equal(cart[0].customBlend.totalWeightGrams, 200);
+  assert.ok(cart[0].customBlend.discountAmount > 0);
+  assert.equal(cart[0].selectedOption.weightGrams, 245);
+
+  // اگر یکی از گیاهان ترکیب ناموجود شود، هنگام همگام‌سازی حذف می‌شود
+  const syncedOut = syncCartWithProducts(cart, [sampleHerb, { ...herb2, stock: 0 }]);
+  assert.equal(syncedOut.length, 0);
+});
+
+test('client escapeCsvCell neutralizes formula prefixes', () => {
+  assert.equal(escapeCsvCell('=1+2'), `"'=1+2"`);
+  assert.equal(escapeCsvCell('عادی'), '"عادی"');
+});
+

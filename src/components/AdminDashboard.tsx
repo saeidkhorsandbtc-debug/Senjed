@@ -1,6 +1,9 @@
 import {
+  BarChart3,
+  Download,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Trash2,
@@ -16,11 +19,14 @@ import type {
   ShippingQuoteResponse,
 } from '../types/shop.ts';
 import {
+  escapeCsvCell,
   formatTomanPrice,
   formatWeight,
   getProductUnitOptions,
 } from '../utils/shopHelpers.ts';
+import { AdminAnalyticsTab } from './AdminAnalyticsTab.tsx';
 import { AdminProductModal } from './AdminProductModal.tsx';
+import { OrderInvoiceModal } from './OrderInvoiceModal.tsx';
 import { ORDER_STATUS_LABELS } from './OrdersView.tsx';
 
 interface AdminDashboardProps {
@@ -56,8 +62,8 @@ export function AdminDashboard({
   onBackToStore,
 }: AdminDashboardProps) {
   const [adminTab, setAdminTab] = useState<
-    'products' | 'orders' | 'users' | 'shipping'
-  >('products');
+    'analytics' | 'products' | 'orders' | 'users' | 'shipping'
+  >('analytics');
 
   // داده‌های کامل پنل (مستقل از فیلترهای صفحه فروشگاه)
   const [allProducts, setAllProducts] = useState<Product[]>([]);
@@ -79,9 +85,10 @@ export function AdminDashboard({
   const [stockEdits, setStockEdits] = useState<Record<string, string>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // مودال افزودن / ویرایش کامل محصول و واحدهای گرمی
+  // مودال افزودن / ویرایش کامل محصول و واحدهای گرمی + فاکتور چاپی
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
 
   // بخش تست و وضعیت پستکس در پنل ادمین
   const [shippingMeta, setShippingMeta] = useState<{
@@ -253,8 +260,12 @@ export function AdminDashboard({
         throw new Error(data.message || 'تغییر وضعیت سفارش ناموفق بود.');
       }
 
-      setPanelFeedback('وضعیت سفارش با موفقیت تغییر کرد.');
-      await fetchAllAdminData();
+      setPanelFeedback(
+        status === 'cancelled'
+          ? 'سفارش لغو شد و موجودی کالاها به انبار بازگشت.'
+          : 'وضعیت سفارش با موفقیت تغییر کرد.'
+      );
+      await Promise.all([fetchAllAdminData(), onStoreProductsChanged()]);
     } catch (err) {
       setPanelError(
         err instanceof Error ? err.message : 'خطا در تغییر وضعیت سفارش.'
@@ -376,6 +387,63 @@ export function AdminDashboard({
     .filter((o) => o.status !== 'cancelled')
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
+  const handleExportOrdersCsv = () => {
+    const headers = [
+      'کد سفارش',
+      'تاریخ',
+      'نام مشتری',
+      'تماس',
+      'استان',
+      'شهر',
+      'روش ارسال',
+      'وزن مرسوله (گرم)',
+      'اقلام سفارش',
+      'جمع کالا (تومان)',
+      'هزینه ارسال (تومان)',
+      'مبلغ کل (تومان)',
+      'وضعیت',
+    ];
+
+    const rows = filteredOrders.map((order) => {
+      const itemsText = order.items
+        .map(
+          (i) =>
+            `${i.name}${i.unitLabel ? ` [${i.unitLabel}]` : ''} × ${i.quantity}`
+        )
+        .join(' | ');
+
+      return [
+        order.orderNumber,
+        new Date(order.createdAt).toLocaleDateString('fa-IR'),
+        order.customerName,
+        order.customerContact,
+        order.destinationProvince || '',
+        order.destinationCity || '',
+        order.shippingCarrier || order.shippingMethod || 'پستکس',
+        order.totalWeightGrams || 0,
+        itemsText,
+        order.subtotal,
+        order.shippingFee,
+        order.totalAmount,
+        ORDER_STATUS_LABELS[order.status],
+      ]
+        .map(escapeCsvCell)
+        .join(',');
+    });
+
+    const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `attari-hakim-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setPanelFeedback(`فایل اکسل (CSV) شامل ${formatTomanPrice(filteredOrders.length)} سفارش دانلود شد.`);
+  };
+
   // محافظت کامل: فقط حساب مدیر واردشده دسترسی دارد
   if (!authUser || !authToken || authUser.role !== 'admin') {
     return (
@@ -406,7 +474,7 @@ export function AdminDashboard({
           <p className="text-xs font-semibold text-[#6B4E35] mb-1">
             میز کار مدیر · {authUser.name}
           </p>
-          <h1 className="text-2xl font-bold text-[#26201B]">
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-[#1D1B18]">
             پنل مدیریت عطاری حکیم
           </h1>
         </div>
@@ -487,10 +555,22 @@ export function AdminDashboard({
       <div className="flex items-center gap-1.5 p-1 bg-[#EFE8DC] rounded-xl overflow-x-auto">
         <button
           type="button"
+          onClick={() => setAdminTab('analytics')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+            adminTab === 'analytics'
+              ? 'bg-white text-[#1B3B2B] shadow-sm'
+              : 'text-[#5A4E44] hover:text-[#26201B]'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>تحلیل و نمودار</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setAdminTab('products')}
           className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
             adminTab === 'products'
-              ? 'bg-white text-[#23422A] shadow-sm'
+              ? 'bg-white text-[#1B3B2B] shadow-sm'
               : 'text-[#5A4E44] hover:text-[#26201B]'
           }`}
         >
@@ -501,7 +581,7 @@ export function AdminDashboard({
           onClick={() => setAdminTab('orders')}
           className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
             adminTab === 'orders'
-              ? 'bg-white text-[#23422A] shadow-sm'
+              ? 'bg-white text-[#1B3B2B] shadow-sm'
               : 'text-[#5A4E44] hover:text-[#26201B]'
           }`}
         >
@@ -512,7 +592,7 @@ export function AdminDashboard({
           onClick={() => setAdminTab('users')}
           className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
             adminTab === 'users'
-              ? 'bg-white text-[#23422A] shadow-sm'
+              ? 'bg-white text-[#1B3B2B] shadow-sm'
               : 'text-[#5A4E44] hover:text-[#26201B]'
           }`}
         >
@@ -523,7 +603,7 @@ export function AdminDashboard({
           onClick={() => setAdminTab('shipping')}
           className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
             adminTab === 'shipping'
-              ? 'bg-white text-[#23422A] shadow-sm'
+              ? 'bg-white text-[#1B3B2B] shadow-sm'
               : 'text-[#5A4E44] hover:text-[#26201B]'
           }`}
         >
@@ -543,6 +623,15 @@ export function AdminDashboard({
         <div className="bg-[#EDF3EE] border border-[#B7D0BC] text-[#23422A] rounded-xl p-3 text-sm">
           {panelFeedback}
         </div>
+      )}
+
+      {/* تب ۰: تحلیل و نمودار فروش */}
+      {adminTab === 'analytics' && (
+        <AdminAnalyticsTab
+          products={allProducts}
+          orders={orders}
+          onJumpToProducts={() => setAdminTab('products')}
+        />
       )}
 
       {/* تب ۱: محصولات، قیمت‌ها و اوزان گرمی */}
@@ -715,20 +804,32 @@ export function AdminDashboard({
               />
             </div>
 
-            <select
-              aria-label="فیلتر وضعیت سفارش‌ها"
-              value={orderStatusFilter}
-              onChange={(e) =>
-                setOrderStatusFilter(e.target.value as 'all' | OrderStatus)
-              }
-              className="px-3 py-2 text-xs bg-[#FAF7F2] border border-[#DDD3C4] rounded-lg"
-            >
-              {ORDER_FILTER_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="فیلتر وضعیت سفارش‌ها"
+                value={orderStatusFilter}
+                onChange={(e) =>
+                  setOrderStatusFilter(e.target.value as 'all' | OrderStatus)
+                }
+                className="px-3 py-2 text-xs bg-[#FAF7F2] border border-[#DDD3C4] rounded-lg"
+              >
+                {ORDER_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={handleExportOrdersCsv}
+                disabled={filteredOrders.length === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B3B2B] bg-[#FAF7F2] border border-[#C9BEAE] rounded-lg hover:bg-[#EFE8DC] disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>دانلود اکسل (CSV)</span>
+              </button>
+            </div>
           </div>
 
           {filteredOrders.length === 0 ? (
@@ -778,7 +879,17 @@ export function AdminDashboard({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceOrder(order)}
+                    aria-label={`مشاهده و چاپ فاکتور سفارش ${order.orderNumber}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#1B3B2B] border border-[#CFC3B2] bg-[#FAF7F2] rounded-lg hover:bg-[#EFE8DC] cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>فاکتور</span>
+                  </button>
+
                   <label
                     htmlFor={`status-${order._id}`}
                     className="text-xs text-[#5A4E44]"
@@ -1001,6 +1112,11 @@ export function AdminDashboard({
           setPanelFeedback(msg);
           await Promise.all([fetchAllAdminData(), onStoreProductsChanged()]);
         }}
+      />
+
+      <OrderInvoiceModal
+        order={invoiceOrder}
+        onClose={() => setInvoiceOrder(null)}
       />
     </section>
   );

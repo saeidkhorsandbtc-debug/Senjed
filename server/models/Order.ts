@@ -31,6 +31,18 @@ const orderItemSchema = new mongoose.Schema(
       min: 1,
       default: 150,
     },
+    isCustomBlend: {
+      type: Boolean,
+      default: false,
+    },
+    blendComponentIds: {
+      type: [String],
+      default: [],
+    },
+    blendComponents: {
+      type: [String],
+      default: [],
+    },
   },
   { _id: false }
 );

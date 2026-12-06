@@ -6,19 +6,64 @@ export interface ProductUnitOption {
   price: number;
 }
 
+export interface ProductBrewingGuide {
+  waterTempC: number;
+  steepMinutes: string;
+  dosage: string;
+  bestTime: string;
+  pairingTip: string;
+}
+
+export interface ProductScientificProfile {
+  botanicalName: string;
+  origin: string;
+  activeCompounds: string[];
+  precautions: string;
+}
+
+export type TherapeuticCollection =
+  | 'آرامش و خواب'
+  | 'تنفس و ایمنی'
+  | 'پاکسازی و کبد'
+  | 'نشاط و انرژی';
+
 export interface Product {
   _id: string;
   name: string;
   description: string;
   price: number;
   image: string;
+  botanicalKey?: string;
   category: string;
   temperament: string;
   benefits: string[];
   stock: number;
   unitType?: string;
   unitOptions?: ProductUnitOption[];
-  botanicalKey?: string;
+  therapeuticCollection?: TherapeuticCollection;
+  brewingGuide?: ProductBrewingGuide;
+  scientificProfile?: ProductScientificProfile;
+  averageRating?: number;
+  reviewCount?: number;
+}
+
+export interface ProductReview {
+  _id: string;
+  productId: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export interface CustomBlendMeta {
+  componentIds: string[];
+  componentNames: string[];
+  totalWeightGrams: number;
+  dominantTemperament: string;
+  originalPrice: number;
+  discountAmount: number;
 }
 
 export interface CartItem {
@@ -26,36 +71,15 @@ export interface CartItem {
   product: Product;
   selectedOption: ProductUnitOption;
   quantity: number;
-}
-
-export interface IranCity {
-  code: number;
-  name: string;
-  province: string;
-}
-
-export interface ShippingQuoteOption {
-  serviceCode: string;
-  serviceName: string;
-  courierName: string;
-  priceToman: number;
-  deliverySla: string;
-}
-
-export interface ShippingQuoteResponse {
-  originCity: IranCity;
-  destinationCity: IranCity;
-  weightGrams: number;
-  chargeableWeightGrams: number;
-  source: 'postex-live' | 'postex-tariff';
-  quotes: ShippingQuoteOption[];
+  isCustomBlend?: boolean;
+  customBlend?: CustomBlendMeta;
 }
 
 export interface ChatMessage {
   id: string;
-  sender: 'user' | 'bot';
-  text: string;
-  isError?: boolean;
+  role: 'user' | 'assistant';
+  content: string;
+  recommendedProductIds?: string[];
 }
 
 export interface AuthUser {
@@ -83,6 +107,9 @@ export interface OrderItem {
   quantity: number;
   unitLabel?: string;
   weightGrams?: number;
+  isCustomBlend?: boolean;
+  blendComponentIds?: string[];
+  blendComponents?: string[];
 }
 
 export interface OrderRecord {
@@ -104,6 +131,29 @@ export interface OrderRecord {
   totalAmount: number;
   status: OrderStatus;
   createdAt: string;
+}
+
+export interface IranCity {
+  code: number;
+  name: string;
+  province: string;
+}
+
+export interface ShippingQuoteOption {
+  serviceCode: string;
+  serviceName: string;
+  courierName: string;
+  priceToman: number;
+  deliverySla: string;
+}
+
+export interface ShippingQuoteResponse {
+  source: 'postex-live' | 'postex-tariff';
+  originCity: IranCity;
+  destinationCity: IranCity;
+  weightGrams: number;
+  chargeableWeightGrams: number;
+  quotes: ShippingQuoteOption[];
 }
 
 export type AppView = 'store' | 'orders' | 'admin';

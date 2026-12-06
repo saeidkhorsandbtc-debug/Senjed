@@ -1,5 +1,5 @@
-import { INITIAL_PRODUCTS } from './seedProducts.ts';
-import type { ProductRecord } from './seedProducts.ts';
+import { INITIAL_PRODUCTS, INITIAL_REVIEWS } from './seedProducts.ts';
+import type { ProductRecord, SeedReviewRecord } from './seedProducts.ts';
 
 export type OrderStatus =
   | 'pending'
@@ -27,6 +27,9 @@ export interface StoreOrderItem {
   quantity: number;
   unitLabel: string;
   weightGrams: number;
+  isCustomBlend?: boolean;
+  blendComponentIds?: string[];
+  blendComponents?: string[];
 }
 
 export interface StoreOrderRecord {
@@ -55,7 +58,13 @@ export const runtimeStore = {
     ...item,
     benefits: [...item.benefits],
     unitOptions: item.unitOptions.map((opt) => ({ ...opt })),
+    brewingGuide: { ...item.brewingGuide },
+    scientificProfile: {
+      ...item.scientificProfile,
+      activeCompounds: [...item.scientificProfile.activeCompounds],
+    },
   })) as ProductRecord[],
+  reviews: INITIAL_REVIEWS.map((r) => ({ ...r })) as SeedReviewRecord[],
   users: [] as StoreUserRecord[],
   orders: [] as StoreOrderRecord[],
   adminBootstrap: {

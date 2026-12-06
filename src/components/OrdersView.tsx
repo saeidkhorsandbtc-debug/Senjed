@@ -236,21 +236,28 @@ export function OrdersView({
                   {order.items.map((item, idx) => (
                     <div
                       key={`${order._id}-${item.productId}-${item.unitLabel || idx}`}
-                      className="flex items-center justify-between text-[#4D4238] py-1 border-b border-dashed border-[#EFE8DC] last:border-b-0"
+                      className="flex items-start justify-between gap-3 text-[#4D4238] py-1.5 border-b border-dashed border-[#EFE8DC] last:border-b-0"
                     >
-                      <span>
-                        {item.name}
-                        {item.unitLabel ? (
-                          <span className="text-xs text-[#6B5D52] mr-1.5">
-                            ({item.unitLabel})
+                      <div>
+                        <span>
+                          {item.name}
+                          {item.unitLabel ? (
+                            <span className="text-xs text-[#6B5D52] mr-1.5">
+                              ({item.unitLabel})
+                            </span>
+                          ) : null}{' '}
+                          ×{' '}
+                          <span className="tabular-nums">
+                            {formatTomanPrice(item.quantity)}
                           </span>
-                        ) : null}{' '}
-                        ×{' '}
-                        <span className="tabular-nums">
-                          {formatTomanPrice(item.quantity)}
                         </span>
-                      </span>
-                      <span className="tabular-nums font-medium">
+                        {item.isCustomBlend && item.blendComponents && item.blendComponents.length > 0 && (
+                          <p className="text-[11px] text-[#7A5418] mt-0.5">
+                            اجزای ترکیب: {item.blendComponents.join('، ')}
+                          </p>
+                        )}
+                      </div>
+                      <span className="tabular-nums font-medium shrink-0">
                         {formatTomanPrice(item.price * item.quantity)} تومان
                       </span>
                     </div>

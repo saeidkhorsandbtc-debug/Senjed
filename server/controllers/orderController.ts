@@ -11,6 +11,10 @@ import Order from '../models/Order.ts';
 import Product from '../models/Product.ts';
 import { getPostexShippingQuotes } from '../services/postexService.ts';
 import { normalizeDigits } from '../utils/authUtils.ts';
+import {
+  ALLOWED_BLEND_WEIGHTS,
+  calculateCustomBlendPricing,
+} from '../utils/blendPricing.ts';
 
 function resolveUnitOption(
   product: { price: number; unitOptions?: ProductUnitOption[] },
@@ -35,6 +39,22 @@ function resolveUnitOption(
     weightGrams: 150,
   };
 }
+
+interface SanitizedStandardInput {
+  kind: 'standard';
+  productId: string;
+  unitLabel?: string;
+  quantity: number;
+}
+
+interface SanitizedBlendInput {
+  kind: 'blend';
+  blendComponentIds: string[];
+  blendWeightGrams: number;
+  quantity: number;
+}
+
+type SanitizedOrderInput = SanitizedStandardInput | SanitizedBlendInput;
 
 export async function createOrder(
   req: AuthenticatedRequest,
@@ -96,15 +116,10 @@ export async function createOrder(
       return;
     }
 
-    const sanitizedInputs: Array<{
-      productId: string;
-      unitLabel?: string;
-      quantity: number;
-    }> = [];
+    const sanitizedInputs: SanitizedOrderInput[] = [];
     for (const entry of rawItems) {
       if (
         !entry ||
-        typeof entry.productId !== 'string' ||
         typeof entry.quantity !== 'number' ||
         !Number.isInteger(entry.quantity) ||
         entry.quantity < 1 ||
@@ -116,12 +131,57 @@ export async function createOrder(
         });
         return;
       }
-      sanitizedInputs.push({
-        productId: entry.productId.trim(),
-        unitLabel:
-          typeof entry.unitLabel === 'string' ? entry.unitLabel.trim() : undefined,
-        quantity: entry.quantity,
-      });
+
+      if (entry.isCustomBlend === true) {
+        const rawIds: unknown[] = Array.isArray(entry.blendComponentIds)
+          ? entry.blendComponentIds
+          : [];
+        const uniqueIds = Array.from(
+          new Set(
+            rawIds
+              .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+              .map((id) => id.trim())
+          )
+        );
+        const weight = Number(entry.blendWeightGrams);
+
+        if (
+          uniqueIds.length < 2 ||
+          uniqueIds.length > 4 ||
+          !ALLOWED_BLEND_WEIGHTS.includes(
+            weight as (typeof ALLOWED_BLEND_WEIGHTS)[number]
+          )
+        ) {
+          res.status(400).json({
+            success: false,
+            message: 'پکیج ترکیبی باید شامل ۲ تا ۴ گیاه و وزن ۱۰۰، ۲۰۰ یا ۴۰۰ گرم باشد.',
+          });
+          return;
+        }
+
+        sanitizedInputs.push({
+          kind: 'blend',
+          blendComponentIds: uniqueIds,
+          blendWeightGrams: weight,
+          quantity: entry.quantity,
+        });
+      } else {
+        if (typeof entry.productId !== 'string' || !entry.productId.trim()) {
+          res.status(400).json({
+            success: false,
+            message: 'شناسه یکی از کالاهای سبد خرید نامعتبر است.',
+          });
+          return;
+        }
+
+        sanitizedInputs.push({
+          kind: 'standard',
+          productId: entry.productId.trim(),
+          unitLabel:
+            typeof entry.unitLabel === 'string' ? entry.unitLabel.trim() : undefined,
+          quantity: entry.quantity,
+        });
+      }
     }
 
     const orderNumber = `HK-${crypto.randomInt(100000, 999999)}`;
@@ -129,10 +189,19 @@ export async function createOrder(
     const requiredStockByProduct = new Map<string, number>();
 
     for (const item of sanitizedInputs) {
-      requiredStockByProduct.set(
-        item.productId,
-        (requiredStockByProduct.get(item.productId) || 0) + item.quantity
-      );
+      if (item.kind === 'standard') {
+        requiredStockByProduct.set(
+          item.productId,
+          (requiredStockByProduct.get(item.productId) || 0) + item.quantity
+        );
+      } else {
+        for (const compId of item.blendComponentIds) {
+          requiredStockByProduct.set(
+            compId,
+            (requiredStockByProduct.get(compId) || 0) + item.quantity
+          );
+        }
+      }
     }
 
     if (isDatabaseConnected()) {
@@ -143,6 +212,7 @@ export async function createOrder(
           name: string;
           price: number;
           stock: number;
+          temperament: string;
           unitOptions?: ProductUnitOption[];
         }
       >();
@@ -177,16 +247,45 @@ export async function createOrder(
       }
 
       for (const item of sanitizedInputs) {
-        const product = loadedProducts.get(item.productId)!;
-        const unitOpt = resolveUnitOption(product, item.unitLabel);
-        verifiedItems.push({
-          productId: String(product._id),
-          name: product.name,
-          price: unitOpt.price,
-          quantity: item.quantity,
-          unitLabel: unitOpt.label,
-          weightGrams: unitOpt.weightGrams,
-        });
+        if (item.kind === 'standard') {
+          const product = loadedProducts.get(item.productId)!;
+          const unitOpt = resolveUnitOption(product, item.unitLabel);
+          verifiedItems.push({
+            productId: String(product._id),
+            name: product.name,
+            price: unitOpt.price,
+            quantity: item.quantity,
+            unitLabel: unitOpt.label,
+            weightGrams: unitOpt.weightGrams,
+            isCustomBlend: false,
+          });
+        } else {
+          const blendHerbs = item.blendComponentIds.map((id) => {
+            const p = loadedProducts.get(id)!;
+            return {
+              _id: String(p._id),
+              name: p.name,
+              price: p.price,
+              temperament: p.temperament,
+              unitOptions: p.unitOptions,
+            };
+          });
+          const summary = calculateCustomBlendPricing(
+            blendHerbs,
+            item.blendWeightGrams
+          );
+          verifiedItems.push({
+            productId: `blend-${item.blendComponentIds.join('-')}`,
+            name: `پکیج دمنوش سفارشی (${summary.componentNames.join(' + ')})`,
+            price: summary.finalPrice,
+            quantity: item.quantity,
+            unitLabel: `${summary.label} · ۱۰٪ تخفیف`,
+            weightGrams: summary.parcelWeightGrams,
+            isCustomBlend: true,
+            blendComponentIds: item.blendComponentIds,
+            blendComponents: summary.componentNames,
+          });
+        }
       }
 
       const subtotal = verifiedItems.reduce(
@@ -208,7 +307,6 @@ export async function createOrder(
         quoteRes.quotes.find((q) => q.serviceCode === rawShippingMethod) ||
         quoteRes.quotes[0];
 
-      // کاهش موجودی پس از تایید کامل همه اقلام و محاسبه هزینه ارسال
       for (const [productId, totalQty] of requiredStockByProduct.entries()) {
         await Product.findByIdAndUpdate(productId, {
           $inc: { stock: -totalQty },
@@ -261,16 +359,45 @@ export async function createOrder(
     }
 
     for (const item of sanitizedInputs) {
-      const product = runtimeStore.products.find((p) => p._id === item.productId)!;
-      const unitOpt = resolveUnitOption(product, item.unitLabel);
-      verifiedItems.push({
-        productId: product._id,
-        name: product.name,
-        price: unitOpt.price,
-        quantity: item.quantity,
-        unitLabel: unitOpt.label,
-        weightGrams: unitOpt.weightGrams,
-      });
+      if (item.kind === 'standard') {
+        const product = runtimeStore.products.find((p) => p._id === item.productId)!;
+        const unitOpt = resolveUnitOption(product, item.unitLabel);
+        verifiedItems.push({
+          productId: product._id,
+          name: product.name,
+          price: unitOpt.price,
+          quantity: item.quantity,
+          unitLabel: unitOpt.label,
+          weightGrams: unitOpt.weightGrams,
+          isCustomBlend: false,
+        });
+      } else {
+        const blendHerbs = item.blendComponentIds.map((id) => {
+          const p = runtimeStore.products.find((prod) => prod._id === id)!;
+          return {
+            _id: p._id,
+            name: p.name,
+            price: p.price,
+            temperament: p.temperament,
+            unitOptions: p.unitOptions,
+          };
+        });
+        const summary = calculateCustomBlendPricing(
+          blendHerbs,
+          item.blendWeightGrams
+        );
+        verifiedItems.push({
+          productId: `blend-${item.blendComponentIds.join('-')}`,
+          name: `پکیج دمنوش سفارشی (${summary.componentNames.join(' + ')})`,
+          price: summary.finalPrice,
+          quantity: item.quantity,
+          unitLabel: `${summary.label} · ۱۰٪ تخفیف`,
+          weightGrams: summary.parcelWeightGrams,
+          isCustomBlend: true,
+          blendComponentIds: item.blendComponentIds,
+          blendComponents: summary.componentNames,
+        });
+      }
     }
 
     const subtotal = verifiedItems.reduce(

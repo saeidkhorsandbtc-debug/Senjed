@@ -193,11 +193,20 @@ export function CartDrawer({
           destinationCityCode: selectedCityCode,
           shippingMethod: selectedQuote?.serviceCode || selectedServiceCode,
           shippingAddress: customerAddress.trim(),
-          items: items.map((item) => ({
-            productId: item.product._id,
-            unitLabel: item.selectedOption.label,
-            quantity: item.quantity,
-          })),
+          items: items.map((item) =>
+            item.isCustomBlend && item.customBlend
+              ? {
+                  isCustomBlend: true,
+                  blendComponentIds: item.customBlend.componentIds,
+                  blendWeightGrams: item.customBlend.totalWeightGrams,
+                  quantity: item.quantity,
+                }
+              : {
+                  productId: item.product._id,
+                  unitLabel: item.selectedOption.label,
+                  quantity: item.quantity,
+                }
+          ),
         }),
       });
 
@@ -298,21 +307,26 @@ export function CartDrawer({
             </div>
           ) : (
             <div className="space-y-4">
-              {items.map(({ key, product, selectedOption, quantity }) => (
+              {items.map(({ key, product, selectedOption, quantity, isCustomBlend, customBlend }) => (
                 <div
                   key={key}
                   className="bg-white border border-[#E5DDD0] rounded-xl p-4 flex items-start justify-between gap-3"
                 >
                   <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-[#26201B]">
+                    <h3 className="text-sm font-semibold text-[#1D1B18]">
                       {product.name}
                     </h3>
+                    {isCustomBlend && customBlend ? (
+                      <p className="text-[11px] text-[#7A5418] leading-relaxed">
+                        ترکیب سفارشی ({customBlend.dominantTemperament}) · شامل ۱۰٪ تخفیف پکیج
+                      </p>
+                    ) : null}
                     <p className="text-xs text-[#6B5D52]">
-                      مقدار: <strong className="text-[#26201B]">{selectedOption.label}</strong>
+                      مقدار: <strong className="text-[#1D1B18]">{selectedOption.label}</strong>
                       <span className="mx-1.5" aria-hidden="true">·</span>
                       وزن: <span className="tabular-nums">{formatWeight(selectedOption.weightGrams * quantity)}</span>
                     </p>
-                    <p className="text-sm font-medium text-[#23422A] tabular-nums">
+                    <p className="text-sm font-medium text-[#1B3B2B] tabular-nums">
                       {formatTomanPrice(selectedOption.price * quantity)} تومان
                     </p>
                   </div>

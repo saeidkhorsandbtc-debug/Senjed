@@ -13,7 +13,7 @@ const BASE_SYSTEM_INSTRUCTION = `
 اصول پاسخ‌گویی تو:
 1. لحن تو باید محترمانه، صمیمی، دقیق و به زبان فارسی روان باشد.
 2. بر اساس اصول طب سنتی ایرانی، طبع گیاهان (گرم، سرد، خشک، تر و معتدل)، خواص درمانی، روش صحیح دم‌کردن و بهترین زمان مصرف را توضیح بده.
-3. اگر کاربر نیازی را مطرح کرد (مثلاً بی‌خوابی، استرس، تقویت تنفس یا سردی معده)، ۲ تا ۳ گیاه یا دمنوش مناسب پیشنهاد بده و دلیل انتخاب هرکدام را بیان کن.
+3. اگر کاربر نیازی را مطرح کرد (مثلاً بی‌خوابی، استرس، تقویت تنفس یا سردی معده)، ۲ تا ۳ گیاه یا دمنوش مناسب از فهرست محصولات موجود فروشگاه پیشنهاد بده و دلیل انتخاب هرکدام را بیان کن.
 4. موارد منع مصرف و احتیاط‌ها (مانند دوران بارداری، شیردهی، فشار خون بالا یا مصرف داروهای خاص) را حتماً یادآوری کن.
 5. از تشخیص قطعی بیماری‌های جدی یا تجویز داروهای شیمیایی خودداری کن و در موارد حاد مشورت با پزشک متخصص را توصیه کن.
 6. پاسخ‌ها را خوانا، ساختارمند و خلاصه تا متوسط بنویس.
@@ -81,6 +81,47 @@ function formatGeminiError(error: unknown): { status: number; message: string } 
   };
 }
 
+interface SafeHistoryTurn {
+  role: 'user' | 'model';
+  parts: Array<{ text: string }>;
+}
+
+function sanitizeHistory(rawHistory: unknown): SafeHistoryTurn[] {
+  if (!Array.isArray(rawHistory)) return [];
+  const cleaned: SafeHistoryTurn[] = [];
+  for (const item of rawHistory.slice(-8)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const role = obj.role === 'model' || obj.role === 'assistant' ? 'model' : obj.role === 'user' ? 'user' : null;
+    const text = typeof obj.text === 'string' ? obj.text.trim().slice(0, 800) : '';
+    if (!role || !text) continue;
+    cleaned.push({ role, parts: [{ text }] });
+  }
+  return cleaned;
+}
+
+function extractRecommendedProductIds(
+  replyText: string,
+  catalog: Array<{ _id: string; name: string }>
+): string[] {
+  const normalizedReply = replyText.toLowerCase();
+  const matchedIds: string[] = [];
+  for (const item of catalog) {
+    const tokens = item.name
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && !['شیرازی', 'اعلا', 'سنتی', 'خالص', 'کوهی'].includes(t));
+    const exactMatch = normalizedReply.includes(item.name.toLowerCase());
+    const keywordMatch =
+      tokens.length > 0 &&
+      tokens.some((token) => normalizedReply.includes(token.toLowerCase()));
+    if (exactMatch || keywordMatch) {
+      matchedIds.push(item._id);
+    }
+    if (matchedIds.length >= 3) break;
+  }
+  return matchedIds;
+}
+
 export async function chatWithHerbalist(
   req: Request,
   res: Response,
@@ -107,13 +148,19 @@ export async function chatWithHerbalist(
     }
 
     let storeContext = '';
+    let activeCatalog: Array<{ _id: string; name: string }> = [];
     try {
       const products = isDatabaseConnected()
         ? await Product.find({ stock: { $gt: 0 } })
-            .select('name category temperament benefits price')
+            .select('_id name category temperament benefits price')
             .limit(25)
             .lean()
         : runtimeStore.products.filter((p) => p.stock > 0);
+
+      activeCatalog = products.map((p) => ({
+        _id: String(p._id),
+        name: p.name,
+      }));
 
       if (products.length > 0) {
         const list = products
@@ -123,13 +170,19 @@ export async function chatWithHerbalist(
           )
           .join('\n');
 
-        storeContext = `\n\nمحصولات موجود فعلی در فروشگاه ما (در صورت مرتبط بودن، این موارد را پیشنهاد بده):\n${list}`;
+        storeContext = `\n\nمحصولات موجود فعلی در فروشگاه ما (در صورت مرتبط بودن، نام دقیق این موارد را پیشنهاد بده):\n${list}`;
       }
     } catch {
       // ادامه گفتگو بدون لیست محصولات در صورت خطای موقت
     }
 
     const systemInstruction = `${BASE_SYSTEM_INSTRUCTION}${storeContext}`;
+    const safeHistory = sanitizeHistory(req.body?.history);
+    const contentsPayload =
+      safeHistory.length > 0
+        ? [...safeHistory, { role: 'user' as const, parts: [{ text: validation.text }] }]
+        : validation.text;
+
     let lastError: unknown;
     const attemptSchedule: Array<{
       model: (typeof MODELS_TO_TRY)[number];
@@ -143,15 +196,20 @@ export async function chatWithHerbalist(
       try {
         const response = await ai.models.generateContent({
           model: step.model,
-          contents: validation.text,
+          contents: contentsPayload,
           config: { systemInstruction },
         });
 
         const reply = response.text?.trim();
         if (reply) {
+          const recommendedProductIds = extractRecommendedProductIds(
+            reply,
+            activeCatalog
+          );
           res.status(200).json({
             success: true,
             reply,
+            recommendedProductIds,
           });
           return;
         }

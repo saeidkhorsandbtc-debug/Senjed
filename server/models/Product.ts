@@ -92,6 +92,38 @@ const productSchema = new mongoose.Schema(
       ],
       default: [],
     },
+    therapeuticCollection: {
+      type: String,
+      trim: true,
+      default: 'آرامش و خواب',
+    },
+    brewingGuide: {
+      waterTempC: { type: Number, default: 90 },
+      steepMinutes: { type: String, default: '۸ تا ۱۰ دقیقه' },
+      dosage: { type: String, default: '۱ قاشق غذاخوری برای هر لیوان' },
+      bestTime: { type: String, default: 'عصر یا پیش از خواب' },
+      pairingTip: { type: String, default: 'با مقدار کمی عسل طبیعی قابل ترکیب است.' },
+    },
+    scientificProfile: {
+      botanicalName: { type: String, default: '' },
+      origin: { type: String, default: 'مزارع ارگانیک ایران' },
+      activeCompounds: { type: [String], default: [] },
+      precautions: {
+        type: String,
+        default: 'در دوران بارداری و مصرف داروهای خاص با پزشک مشورت شود.',
+      },
+    },
+    averageRating: {
+      type: Number,
+      default: 4.8,
+      min: 0,
+      max: 5,
+    },
+    reviewCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   {
     timestamps: true,

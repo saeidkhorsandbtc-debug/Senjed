@@ -1,4 +1,4 @@
-import { ShoppingBag, Menu, X } from 'lucide-react';
+import { Menu, ShoppingBag, X } from 'lucide-react';
 import { useState } from 'react';
 import type { AppView, AuthUser } from '../types/shop.ts';
 import { formatTomanPrice } from '../utils/shopHelpers.ts';
@@ -8,6 +8,7 @@ interface HeaderProps {
   authUser: AuthUser | null;
   cartCount: number;
   onNavigate: (view: AppView) => void;
+  onScrollToSection: (sectionId: string) => void;
   onOpenAuth: () => void;
   onOpenCart: () => void;
 }
@@ -17,6 +18,7 @@ export function Header({
   authUser,
   cartCount,
   onNavigate,
+  onScrollToSection,
   onOpenAuth,
   onOpenCart,
 }: HeaderProps) {
@@ -28,36 +30,57 @@ export function Header({
     onNavigate(view);
   };
 
+  const handleSectionClick = (sectionId: string) => {
+    setMobileOpen(false);
+    onScrollToSection(sectionId);
+  };
+
   return (
     <header className="sticky top-0 z-40 bg-[#FAF7F2]/95 backdrop-blur-sm border-b border-[#E5DDD0]">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        {/* ناحیه ۱: نام برند تک‌خطی */}
         <button
           type="button"
           onClick={() => handleViewClick('store')}
-          className="text-lg font-bold tracking-tight text-[#23422A] whitespace-nowrap shrink-0 cursor-pointer"
+          className="font-editorial text-2xl font-bold tracking-tight text-[#1B3B2B] whitespace-nowrap shrink-0 cursor-pointer"
         >
           عطاری حکیم
         </button>
 
+        {/* ناحیه ۲: لینک‌های ناوبری تک‌خطی (پنل مدیریت صرفاً پس از ورود مدیر نمایش داده می‌شود) */}
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#4D4238]">
           <button
             type="button"
             onClick={() => handleViewClick('store')}
             className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeView === 'store'
-                ? 'text-[#23422A] font-semibold underline underline-offset-8'
-                : 'hover:text-[#23422A]'
+                ? 'text-[#1B3B2B] font-semibold underline decoration-[#B8832A] decoration-2 underline-offset-8'
+                : 'hover:text-[#1B3B2B]'
             }`}
           >
             فروشگاه
           </button>
           <button
             type="button"
+            onClick={() => handleSectionClick('mizaj-quiz')}
+            className="hover:text-[#1B3B2B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            آزمون مزاج
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSectionClick('blend-builder')}
+            className="hover:text-[#1B3B2B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            پکیج‌ساز
+          </button>
+          <button
+            type="button"
             onClick={() => handleViewClick('orders')}
             className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeView === 'orders'
-                ? 'text-[#23422A] font-semibold underline underline-offset-8'
-                : 'hover:text-[#23422A]'
+                ? 'text-[#1B3B2B] font-semibold underline decoration-[#B8832A] decoration-2 underline-offset-8'
+                : 'hover:text-[#1B3B2B]'
             }`}
           >
             پیگیری سفارش
@@ -68,8 +91,8 @@ export function Header({
               onClick={() => handleViewClick('admin')}
               className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'admin'
-                  ? 'text-[#23422A] font-semibold underline underline-offset-8'
-                  : 'hover:text-[#23422A]'
+                  ? 'text-[#1B3B2B] font-semibold underline decoration-[#B8832A] decoration-2 underline-offset-8'
+                  : 'hover:text-[#1B3B2B]'
               }`}
             >
               پنل مدیریت
@@ -78,18 +101,19 @@ export function Header({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="hover:text-[#23422A] transition-colors whitespace-nowrap shrink-0 cursor-pointer truncate max-w-[180px]"
+            className="hover:text-[#1B3B2B] transition-colors whitespace-nowrap shrink-0 cursor-pointer truncate max-w-[160px]"
           >
             {authUser ? `حساب: ${authUser.name}` : 'ورود / عضویت'}
           </button>
         </nav>
 
+        {/* ناحیه ۳: یک اقدام اصلی */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={onOpenCart}
             aria-label={`باز کردن سبد خرید، ${formatTomanPrice(cartCount)} کالا`}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#23422A] rounded-lg hover:bg-[#2F5939] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#23422A]"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#1B3B2B] rounded-lg hover:bg-[#27523C] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B3B2B]"
           >
             <ShoppingBag className="w-4 h-4" aria-hidden="true" />
             <span>سبد خرید</span>
@@ -116,6 +140,20 @@ export function Header({
             className="py-2 px-3 rounded-lg hover:bg-[#EFE8DC] text-right cursor-pointer"
           >
             فروشگاه
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSectionClick('mizaj-quiz')}
+            className="py-2 px-3 rounded-lg hover:bg-[#EFE8DC] text-right cursor-pointer"
+          >
+            آزمون مزاج
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSectionClick('blend-builder')}
+            className="py-2 px-3 rounded-lg hover:bg-[#EFE8DC] text-right cursor-pointer"
+          >
+            پکیج‌ساز دمنوش
           </button>
           <button
             type="button"

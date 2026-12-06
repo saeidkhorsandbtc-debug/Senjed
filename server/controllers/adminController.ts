@@ -235,6 +235,30 @@ export async function createProductAdmin(
       stock: Math.round(numericStock),
       unitType: safeUnitType,
       unitOptions: cleanedOptions,
+      therapeuticCollection:
+        safeCategory === 'عرقیات گیاهی'
+          ? 'پاکسازی و کبد'
+          : safeCategory === 'ادویه‌جات'
+            ? 'نشاط و انرژی'
+            : safeCategory === 'گیاهان دارویی'
+              ? 'تنفس و ایمنی'
+              : 'آرامش و خواب',
+      brewingGuide: {
+        waterTempC: 90,
+        steepMinutes: '۸ تا ۱۰ دقیقه با درپوش قوری',
+        dosage: '۱ قاشق غذاخوری برای هر لیوان',
+        bestTime: 'عصر یا پس از وعده غذایی سبک',
+        pairingTip: 'با کمی عسل طبیعی یا نبات زعفرانی سرو شود.',
+      },
+      scientificProfile: {
+        botanicalName: 'Herba Naturalis',
+        origin: 'مزارع ارگانیک ایران',
+        activeCompounds: ['اسانس‌های فرّار طبیعی', 'فلاونوئیدهای آنتی‌اکسیدان'],
+        precautions:
+          'در دوران بارداری، شیردهی یا مصرف داروهای خاص با پزشک متخصص مشورت شود.',
+      },
+      averageRating: 5.0,
+      reviewCount: 0,
     };
 
     runtimeStore.products.unshift(newProduct);
@@ -573,6 +597,31 @@ export async function listOrdersAdmin(
   }
 }
 
+function collectOrderStockDeltas(
+  items: Array<{
+    productId: string;
+    quantity: number;
+    isCustomBlend?: boolean;
+    blendComponentIds?: string[];
+  }>
+): Map<string, number> {
+  const deltas = new Map<string, number>();
+  for (const item of items) {
+    if (
+      item.isCustomBlend &&
+      Array.isArray(item.blendComponentIds) &&
+      item.blendComponentIds.length > 0
+    ) {
+      for (const compId of item.blendComponentIds) {
+        deltas.set(compId, (deltas.get(compId) || 0) + item.quantity);
+      }
+    } else if (item.productId) {
+      deltas.set(item.productId, (deltas.get(item.productId) || 0) + item.quantity);
+    }
+  }
+  return deltas;
+}
+
 export async function updateOrderStatusAdmin(
   req: AuthenticatedRequest,
   res: Response,
@@ -595,17 +644,46 @@ export async function updateOrderStatusAdmin(
         res.status(400).json({ success: false, message: 'شناسه سفارش نامعتبر است.' });
         return;
       }
-      const updated = await Order.findByIdAndUpdate(
-        id,
-        { status: nextStatus },
-        { new: true }
-      ).lean();
 
-      if (!updated) {
+      const existing = await Order.findById(id);
+      if (!existing) {
         res.status(404).json({ success: false, message: 'سفارش یافت نشد.' });
         return;
       }
-      res.status(200).json({ success: true, data: updated });
+
+      const prevStatus = existing.status as OrderStatus;
+      const deltas = collectOrderStockDeltas(existing.items);
+
+      if (prevStatus !== 'cancelled' && nextStatus === 'cancelled') {
+        for (const [productId, qty] of deltas.entries()) {
+          if (mongoose.Types.ObjectId.isValid(productId)) {
+            await Product.findByIdAndUpdate(productId, { $inc: { stock: qty } });
+          }
+        }
+      } else if (prevStatus === 'cancelled' && nextStatus !== 'cancelled') {
+        for (const [productId, qty] of deltas.entries()) {
+          if (mongoose.Types.ObjectId.isValid(productId)) {
+            const p = await Product.findById(productId).lean();
+            if (p && p.stock < qty) {
+              res.status(400).json({
+                success: false,
+                message: `موجودی «${p.name}» برای فعال‌سازی مجدد این سفارش کافی نیست.`,
+              });
+              return;
+            }
+          }
+        }
+        for (const [productId, qty] of deltas.entries()) {
+          if (mongoose.Types.ObjectId.isValid(productId)) {
+            await Product.findByIdAndUpdate(productId, { $inc: { stock: -qty } });
+          }
+        }
+      }
+
+      existing.status = nextStatus;
+      await existing.save();
+
+      res.status(200).json({ success: true, data: existing.toObject() });
       return;
     }
 
@@ -613,6 +691,31 @@ export async function updateOrderStatusAdmin(
     if (!order) {
       res.status(404).json({ success: false, message: 'سفارش یافت نشد.' });
       return;
+    }
+
+    const prevStatus = order.status;
+    const deltas = collectOrderStockDeltas(order.items);
+
+    if (prevStatus !== 'cancelled' && nextStatus === 'cancelled') {
+      for (const [productId, qty] of deltas.entries()) {
+        const p = runtimeStore.products.find((prod) => prod._id === productId);
+        if (p) p.stock += qty;
+      }
+    } else if (prevStatus === 'cancelled' && nextStatus !== 'cancelled') {
+      for (const [productId, qty] of deltas.entries()) {
+        const p = runtimeStore.products.find((prod) => prod._id === productId);
+        if (p && p.stock < qty) {
+          res.status(400).json({
+            success: false,
+            message: `موجودی «${p.name}» برای فعال‌سازی مجدد این سفارش کافی نیست.`,
+          });
+          return;
+        }
+      }
+      for (const [productId, qty] of deltas.entries()) {
+        const p = runtimeStore.products.find((prod) => prod._id === productId);
+        if (p) p.stock = Math.max(0, p.stock - qty);
+      }
     }
 
     order.status = nextStatus;
